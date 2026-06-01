@@ -9,6 +9,7 @@ at the end of a verbose run — useful benchmark data for the report's results.
 """
 import logging
 import sys
+import threading
 import time
 from functools import wraps
 from typing import Callable, Optional
@@ -20,6 +21,15 @@ STAGE_TIMINGS: list[tuple[str, float]] = []
 
 # Width the stage name is padded to so start/finish lines align in the terminal.
 _NAME_WIDTH = 12
+
+# Thread-local storage so client.py can read which agent is currently running
+# without needing to pass the name through every call stack.
+_current_stage: threading.local = threading.local()
+
+
+def get_current_stage() -> str:
+    """Return the name of the currently-executing agent stage, or 'UNKNOWN'."""
+    return getattr(_current_stage, "name", "UNKNOWN")
 
 
 def setup_logging(verbose: bool = False, debug: bool = False) -> None:
@@ -33,6 +43,10 @@ def setup_logging(verbose: bool = False, debug: bool = False) -> None:
     Child loggers (e.g. "paper_assistant.llm") propagate up to this handler.
     """
     STAGE_TIMINGS.clear()
+    # Reset CoT traces so re-runs in the same process don't accumulate.
+    # Import here to avoid a circular import (client imports tracing).
+    from src.llm.client import clear_thinking_traces
+    clear_thinking_traces()
     handler = logging.StreamHandler(sys.stdout)
     handler.setFormatter(logging.Formatter("%(message)s"))
     logger.handlers.clear()
@@ -61,6 +75,7 @@ def logged_node(
     def decorator(fn: Callable[[dict], dict]) -> Callable[[dict], dict]:
         @wraps(fn)
         def wrapper(state: dict) -> dict:
+            _current_stage.name = name  # publish stage name for client.py
             logger.info("[%s] start  %s", name.ljust(_NAME_WIDTH), action)
             t0 = time.perf_counter()
             result = fn(state)

@@ -10,6 +10,7 @@ from src.agents.critic import critique
 from src.agents.figure_analyst import analyze_figures
 from src.agents.related_work import related_work
 from src.agents.reviewer import review
+from src.agents.trustworthiness import assess_trustworthiness
 
 
 @logged_node(
@@ -32,6 +33,7 @@ def build_graph():
     g.add_node("critique", critique)
     g.add_node("analyze_figures", analyze_figures)
     g.add_node("related_work", related_work)
+    g.add_node("assess_trustworthiness", assess_trustworthiness)
     g.add_node("review", review)
 
     # Linear spine
@@ -50,13 +52,15 @@ def build_graph():
     g.add_edge("plan", "analyze_figures")
     g.add_edge("plan", "related_work")
 
-    # Fan-in: all five must complete before the final reviewer runs.
-    g.add_edge("summarize", "review")
-    g.add_edge("related_work", "review")
-    g.add_edge("analyze_methodology", "review")
-    g.add_edge("critique", "review")
-    g.add_edge("analyze_figures", "review")
+    # Fan-in: all five analyses feed into BOTH reviewer and trustworthiness agent.
+    # The two run in parallel — reviewer writes the report, trustworthiness
+    # audits the analyses for grounding and consistency, both write to outputs.
+    for predecessor in ("summarize", "related_work", "analyze_methodology",
+                        "critique", "analyze_figures"):
+        g.add_edge(predecessor, "review")
+        g.add_edge(predecessor, "assess_trustworthiness")
 
     g.add_edge("review", END)
+    g.add_edge("assess_trustworthiness", END)
 
     return g.compile()

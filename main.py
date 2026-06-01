@@ -52,6 +52,19 @@ def main() -> None:
     report_path.write_text(result["final_report"], encoding="utf-8")
     print(f"Report saved to: {report_path}")
 
+    trust = result.get("trust_assessment") or ""
+    if trust:
+        thinking_path = output_dir / "thinking.md"
+        thinking_path.write_text(
+            f"# Trustworthiness Audit\n\n"
+            f"**Paper:** `{pdf_path}`\n\n"
+            f"Each agent's output was evaluated for grounding, internal "
+            f"consistency, and confidence by a dedicated auditor agent.\n\n"
+            f"---\n\n{trust}\n",
+            encoding="utf-8",
+        )
+        print(f"Trustworthiness audit saved to: {thinking_path}")
+
 
 if __name__ == "__main__":
     main()

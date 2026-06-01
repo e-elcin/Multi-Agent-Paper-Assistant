@@ -1,9 +1,13 @@
+import logging
 import re
+import time
 
 from src.graph.state import PaperState
 from src.llm.client import text_call
 from src.tools.arxiv import search_arxiv, ArxivError, ArxivPaper
 from src.utils.tracing import logged_node
+
+logger = logging.getLogger("paper_assistant")
 
 _MAX_RESULTS = 5          # how many related papers end up in the report
 _CANDIDATE_POOL = 24      # over-fetch this many, then re-rank locally for relevance
@@ -78,6 +82,14 @@ def _refine_query(state: PaperState) -> str:
     except Exception:
         proposed = ""
     proposed = proposed.splitlines()[0].strip().strip('"').strip("'") if proposed else ""
+    # Strip sentence fragments: if the model wrote "...blah. keyword1 keyword2",
+    # take only the part after the last mid-string period (the actual keywords).
+    if "." in proposed:
+        after_period = proposed.rsplit(".", 1)[-1].strip()
+        if len(after_period) >= 3:
+            proposed = after_period
+    # Strip any remaining trailing punctuation
+    proposed = re.sub(r"[.!?,;:]+$", "", proposed).strip()
     if 3 <= len(proposed) <= 200:
         return proposed
     return _fallback_query(state)
@@ -142,9 +154,17 @@ def _format_papers(papers: list[ArxivPaper]) -> str:
 def related_work(state: PaperState) -> dict:
     query = _refine_query(state)
 
-    try:
-        candidates = search_arxiv(query, max_results=_CANDIDATE_POOL)
-    except ArxivError:
+    candidates = []
+    for attempt in range(3):
+        try:
+            candidates = search_arxiv(query, max_results=_CANDIDATE_POOL)
+            break
+        except ArxivError as e:
+            wait = 10 * (attempt + 1)  # 10s, 20s, 30s
+            logger.warning("arXiv attempt %d/3 failed: %s — retrying in %ds", attempt + 1, e, wait)
+            time.sleep(wait)
+    if not candidates:
+        logger.warning("arXiv search gave up after 3 attempts for query: %r", query)
         return {
             "related_work": "Related-work search unavailable (arXiv network error).",
             "related_work_sources": "",

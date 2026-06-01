@@ -13,7 +13,8 @@ from xml.etree import ElementTree as ET
 logger = logging.getLogger("paper_assistant.arxiv")
 
 _API_URL = "http://export.arxiv.org/api/query"
-_HTTP_TIMEOUT = 10  # seconds; arXiv is usually fast but we fail fast if it isn't
+_HTTP_TIMEOUT = 30  # seconds; increased from 10 — pipeline queues Ollama requests
+                    # before hitting arXiv, so we need headroom for network latency
 
 # Atom + arXiv XML namespaces used in the feed.
 _NS = {

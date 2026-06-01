@@ -38,19 +38,20 @@ def build_graph():
     g.set_entry_point("extract")
     g.add_edge("extract", "plan")
 
-    # Fan-out from planner to four parallel analysis agents
+    # Fan-out from planner to five parallel analysis agents.
+    # related_work runs directly from plan (not after summarize) so all five
+    # branches are the same depth — this ensures review is only triggered once
+    # after all branches complete, not twice due to unequal chain lengths.
+    # related_work._refine_query already falls back to paper_text when no
+    # summary is available, so output quality is unaffected.
     g.add_edge("plan", "summarize")
     g.add_edge("plan", "analyze_methodology")
     g.add_edge("plan", "critique")
     g.add_edge("plan", "analyze_figures")
+    g.add_edge("plan", "related_work")
 
-    # The summarizer feeds the arXiv related-work search (it needs the topic),
-    # which then feeds the reviewer. This chain runs in parallel with the other
-    # three analysts; the summary still reaches the reviewer via accumulated state.
-    g.add_edge("summarize", "related_work")
-
-    # Fan-in: methodology, critique, figures, and related_work must all complete
-    # before the final reviewer runs.
+    # Fan-in: all five must complete before the final reviewer runs.
+    g.add_edge("summarize", "review")
     g.add_edge("related_work", "review")
     g.add_edge("analyze_methodology", "review")
     g.add_edge("critique", "review")

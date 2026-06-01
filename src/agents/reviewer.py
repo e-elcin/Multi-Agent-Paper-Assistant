@@ -1,6 +1,10 @@
+import logging
+
 from src.graph.state import PaperState
 from src.llm.client import text_call
 from src.utils.tracing import logged_node
+
+logger = logging.getLogger("paper_assistant")
 
 # Paper text leads the prompt to stay in the shared KV-cache prefix.
 _INSTRUCTION_TEMPLATE = """---
@@ -38,27 +42,31 @@ links; the list of related papers is appended automatically.
 
 Be thorough, accurate, and cite specific details from the paper."""
 
-_RELATED_HEADING = "## Related Work / How This Fits the Field"
-_CONCLUSION_HEADING = "## Conclusion"
-
-
 def _append_sources(report: str, sources: str) -> str:
-    """Append the related-paper list at the end of the Related Work section.
+    """Append the related-paper list just before the Conclusion section.
 
-    Inserted just before the Conclusion heading (Related Work precedes it in our
-    layout); if that heading is missing, fall back to the end of the report.
+    Handles both ## and ### heading levels since small LLMs are inconsistent.
+    Falls back to end of report if no Conclusion heading is found.
     """
     if not sources:
         return report
     block = f"\n\n**Related papers (arXiv):**\n{sources}\n"
-    idx = report.rfind(_CONCLUSION_HEADING)
-    if idx != -1:
-        return f"{report[:idx].rstrip()}{block}\n{report[idx:]}"
+    # Match ## Conclusion or ### Conclusion (LLM heading level varies)
+    for heading in ("## Conclusion", "### Conclusion"):
+        idx = report.rfind(heading)
+        if idx != -1:
+            return f"{report[:idx].rstrip()}{block}\n{report[idx:]}"
+    # No conclusion heading found — append at end
     return f"{report.rstrip()}{block}"
 
 
 @logged_node("REVIEWER", "synthesizing final report", lambda r: f"{len(r['final_report']):,} chars")
 def review(state: PaperState) -> dict:
+    sources = state.get("related_work_sources") or ""
+    logger.info(
+        "[REVIEWER    ] related_work_sources: %s",
+        f"{len(sources)} chars, first 120: {sources[:120]!r}" if sources else "EMPTY — arXiv sources missing"
+    )
     instruction = _INSTRUCTION_TEMPLATE.format(
         plan=state.get("plan") or "N/A",
         summary=state.get("summary") or "N/A",
@@ -69,5 +77,5 @@ def review(state: PaperState) -> dict:
     )
     prompt = f"{state['paper_text']}\n\n{instruction}"
     report = text_call(prompt)
-    report = _append_sources(report, state.get("related_work_sources") or "")
+    report = _append_sources(report, sources)
     return {"final_report": report}

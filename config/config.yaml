@@ -1,0 +1,13 @@
+ollama:
+  base_url: "http://localhost:11434"
+  text_model: "qwen2.5:3b"
+  vision_model: "gemma3:4b"
+
+paths:
+  input_papers: "data/input_papers"
+  extracted_figures: "data/extracted_figures"
+  outputs: "outputs"
+
+inference:
+  max_figures: 5          # figure_analyst caps at this many images per paper
+  # Set OLLAMA_NUM_PARALLEL env var to control concurrent request slots for benchmarking

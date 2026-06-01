@@ -1,0 +1,8 @@
+pymupdf
+langgraph
+langchain-core
+ollama
+pyyaml
+python-dotenv
+typing-extensions
+pytest

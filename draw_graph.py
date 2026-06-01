@@ -1,82 +1,98 @@
-"""Render the LangGraph architecture diagram to docs/.
+"""Render the architecture diagram for the fast-pipeline branch to docs/.
 
 Outputs:
-- docs/architecture.mmd  — Mermaid source (always written)
-- docs/architecture.png  — rendered PNG (requires internet; uses mermaid.ink)
+- docs/architecture.mmd  — Mermaid source
+- docs/architecture.png  — rendered PNG (requires internet)
 
-The base diagram from LangGraph only knows about graph nodes. We augment it so
-the shared-server / model-sharing layer (src/llm/client.py -> one Ollama server
-hosting two models that every agent reuses) is visible in the same diagram.
+We write the Mermaid source directly rather than deriving it from LangGraph's
+auto-generator, which produces cluttered output we can't control.
 """
 from pathlib import Path
 
-from src.graph.graph import build_graph
-from src.llm.client import (
-    TEXT_MODEL,
-    VISION_MODEL,
-    _TEXT_NUM_CTX,
-    _VISION_NUM_CTX,
-)
-
-# Which graph node calls which shared model, and through which client helper.
-# Keep in sync with src/agents/*.py. "extract" uses no LLM and is omitted.
-_TEXT_CALLERS = (
-    "plan", "summarize", "analyze_methodology", "critique", "related_work", "review",
-)
-_VISION_CALLERS = ("analyze_figures",)
+from src.llm.client import TEXT_MODEL, VISION_MODEL, _TEXT_NUM_CTX, _VISION_NUM_CTX
+from src.agents.planner import _HEAD_CHARS
 
 
-def _augment_with_llm_layer(mermaid_src: str) -> str:
-    """Inject the shared Ollama server + shared models into the base diagram."""
-    lines = [
-        '\tsubgraph ollama["Shared Ollama server (localhost:11434)"]',
-        f'\t\ttext_model["TEXT_MODEL<br/>{TEXT_MODEL}<br/>num_ctx {_TEXT_NUM_CTX:,}"]:::model',
-        f'\t\tvision_model["VISION_MODEL<br/>{VISION_MODEL}<br/>num_ctx {_VISION_NUM_CTX:,}"]:::model',
-        "\tend",
-    ]
-    for node in _TEXT_CALLERS:
-        lines.append(f"\t{node} -.->|text_call| text_model;")
-    for node in _VISION_CALLERS:
-        lines.append(f"\t{node} -.->|image_call| vision_model;")
+def build_mermaid() -> str:
+    return f"""flowchart TD
+    %% ── Entry / Extraction ───────────────────────────────────
+    S((__start__)):::terminal --> extract
+    extract["EXTRACT
+    pdf → full text + figures"]:::agent --> plan
+    plan["PLAN
+    first {_HEAD_CHARS:,} chars
+    abstract + intro only"]:::plan
 
-    block = "\n".join(lines) + "\n"
-    style = "\tclassDef model fill:#ffe8cc,stroke:#d9822b,stroke-width:1px\n"
+    %% ── Parallel fan-out label ───────────────────────────────
+    plan --> fanout
+    fanout{{"⚡ parallel fan-out
+    all 5 agents start simultaneously"}}:::fanout
 
-    # Insert the new layer (and its classDef) just before the existing classDefs
-    # so LangGraph's own styling lines stay grouped at the end.
-    marker = "\tclassDef default"
-    idx = mermaid_src.find(marker)
-    if idx == -1:
-        return mermaid_src + "\n" + block + style
-    return mermaid_src[:idx] + block + style + mermaid_src[idx:]
+    %% ── 5 parallel analysis agents ──────────────────────────
+    fanout --> summarize["SUMMARIZE"]:::agent
+    fanout --> analyze_methodology["METHODOLOGY"]:::agent
+    fanout --> critique["CRITIC"]:::agent
+    fanout --> analyze_figures["FIGURES
+    vision model"]:::agent
+    fanout --> related_work["RELATED WORK
+    arXiv search"]:::agent
+
+    %% ── Fan-in to reviewer ───────────────────────────────────
+    summarize           --> review
+    analyze_methodology --> review
+    critique            --> review
+    analyze_figures     --> review
+    related_work        --> review
+    review["REVIEWER
+    synthesises final report"]:::agent --> E((__end__)):::terminal
+
+    %% ── Shared Ollama inference layer ────────────────────────
+    subgraph ollama["🖥  Shared Ollama Server — localhost:11434"]
+        direction LR
+        tm["{TEXT_MODEL}
+        num_ctx {_TEXT_NUM_CTX:,}"]:::model
+        vm["{VISION_MODEL}
+        num_ctx {_VISION_NUM_CTX:,}"]:::model
+    end
+
+    plan                -. text_call  .-> tm
+    summarize           -. text_call  .-> tm
+    analyze_methodology -. text_call  .-> tm
+    critique            -. text_call  .-> tm
+    related_work        -. text_call  .-> tm
+    review              -. text_call  .-> tm
+    analyze_figures     -. image_call .-> vm
+
+    %% ── Styles ───────────────────────────────────────────────
+    classDef terminal fill:#d3f9d8,stroke:#2f9e44,stroke-width:2px,color:#000
+    classDef agent    fill:#dbe4ff,stroke:#4c6ef5,stroke-width:2px,color:#000
+    classDef plan     fill:#fff3bf,stroke:#e67700,stroke-width:2px,color:#000
+    classDef fanout   fill:#f3d9fa,stroke:#9c36b5,stroke-width:2px,color:#000
+    classDef model    fill:#ffe8cc,stroke:#d9822b,stroke-width:2px,color:#000
+"""
 
 
 def main() -> None:
     docs = Path("docs")
     docs.mkdir(exist_ok=True)
 
-    app = build_graph()
-    graph = app.get_graph()
+    mermaid_src = build_mermaid()
 
-    mermaid_src = _augment_with_llm_layer(graph.draw_mermaid())
-    (docs / "architecture.mmd").write_text(mermaid_src, encoding="utf-8")
-    print("=" * 60)
-    print("Mermaid source (paste into https://mermaid.live to view):")
-    print("=" * 60)
+    mmd_path = docs / "architecture.mmd"
+    mmd_path.write_text(mermaid_src, encoding="utf-8")
+    print("Mermaid source written to docs/architecture.mmd")
+    print("Paste into https://mermaid.live to view interactively.\n")
     print(mermaid_src)
 
     try:
-        # Render from our augmented source, not graph.draw_mermaid_png(), which
-        # re-derives the base diagram from the graph and would drop the LLM layer.
         from langchain_core.runnables.graph_mermaid import draw_mermaid_png
-
         png_bytes = draw_mermaid_png(mermaid_src)
         out = docs / "architecture.png"
         out.write_bytes(png_bytes)
-        print(f"\nPNG written to {out} ({len(png_bytes):,} bytes)")
+        print(f"PNG written to {out} ({len(png_bytes):,} bytes)")
     except Exception as e:
-        print(f"\nPNG render skipped: {e!r}")
-        print("Use the .mmd source above with mermaid.live or a Mermaid plugin.")
+        print(f"PNG render skipped: {e!r}")
+        print("Use docs/architecture.mmd with https://mermaid.live")
 
 
 if __name__ == "__main__":

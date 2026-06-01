@@ -63,7 +63,7 @@ def _append_sources(report: str, sources: str) -> str:
 @logged_node("REVIEWER", "synthesizing final report", lambda r: f"{len(r['final_report']):,} chars")
 def review(state: PaperState) -> dict:
     sources = state.get("related_work_sources") or ""
-    logger.info(
+    logger.debug(
         "[REVIEWER    ] related_work_sources: %s",
         f"{len(sources)} chars, first 120: {sources[:120]!r}" if sources else "EMPTY — arXiv sources missing"
     )

@@ -13,5 +13,4 @@ class PaperState(TypedDict):
     figure_analysis: Optional[str]
     related_work: Optional[str]
     related_work_sources: Optional[str]
-    trust_assessment: Optional[str]
     final_report: Optional[str]

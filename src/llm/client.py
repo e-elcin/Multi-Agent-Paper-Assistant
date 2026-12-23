@@ -1,4 +1,5 @@
 import logging
+import os
 
 import ollama
 
@@ -15,9 +16,14 @@ logger = logging.getLogger("paper_assistant.llm")
 # the reasoning you actually want to read.
 _MAX_PROMPT_LOG_CHARS = 1600
 
-# All agents share these two models — no agent loads its own.
-TEXT_MODEL = "qwen2.5:3b"
-VISION_MODEL = "gemma3:4b"
+# All agents share these two models — no agent loads its own. Override them in
+# .env (main.py loads it before this module is imported).
+TEXT_MODEL = os.getenv("OLLAMA_TEXT_MODEL") or "qwen2.5:3b"
+VISION_MODEL = os.getenv("OLLAMA_VISION_MODEL") or "gemma3:4b"
+
+# With no OLLAMA_BASE_URL, the ollama library picks its own default (OLLAMA_HOST
+# if set, otherwise localhost:11434).
+_client = ollama.Client(host=os.getenv("OLLAMA_BASE_URL") or None)
 
 # Ollama's default num_ctx is 2048 — far too small for a research paper
 # (typically 8-15K tokens) plus agent analyses. Without raising this, the
@@ -51,7 +57,7 @@ def _log_call(model: str, prompt: str, response: str, image_path: str = None) ->
 
 
 def text_call(prompt: str) -> str:
-    response = ollama.chat(
+    response = _client.chat(
         model=TEXT_MODEL,
         messages=[{"role": "user", "content": prompt}],
         options={"num_ctx": _TEXT_NUM_CTX},
@@ -62,7 +68,7 @@ def text_call(prompt: str) -> str:
 
 
 def image_call(prompt: str, image_path: str) -> str:
-    response = ollama.chat(
+    response = _client.chat(
         model=VISION_MODEL,
         messages=[{
             "role": "user",

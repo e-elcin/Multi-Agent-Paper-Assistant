@@ -11,6 +11,7 @@ logger = logging.getLogger("paper_assistant")
 
 _MAX_RESULTS = 5          # how many related papers end up in the report
 _CANDIDATE_POOL = 24      # over-fetch this many, then re-rank locally for relevance
+_MAX_ATTEMPTS = 3         # tries before giving up on an unreachable arXiv
 
 # Step 1 (hybrid): let the model propose a SPECIFIC query, but keep a deterministic
 # fallback so a junk/empty model response can't break us. We steer it toward method
@@ -154,17 +155,22 @@ def _format_papers(papers: list[ArxivPaper]) -> str:
 def related_work(state: PaperState) -> dict:
     query = _refine_query(state)
 
-    candidates = []
-    for attempt in range(3):
+    candidates = None  # None = every attempt failed; [] = arXiv answered with no matches
+    for attempt in range(1, _MAX_ATTEMPTS + 1):
         try:
             candidates = search_arxiv(query, max_results=_CANDIDATE_POOL)
             break
         except ArxivError as e:
-            wait = 10 * (attempt + 1)  # 10s, 20s, 30s
-            logger.warning("arXiv attempt %d/3 failed: %s — retrying in %ds", attempt + 1, e, wait)
+            if attempt == _MAX_ATTEMPTS:
+                logger.warning("arXiv attempt %d/%d failed: %s", attempt, _MAX_ATTEMPTS, e)
+                break
+            wait = 10 * attempt  # 10s, then 20s
+            logger.warning(
+                "arXiv attempt %d/%d failed: %s — retrying in %ds", attempt, _MAX_ATTEMPTS, e, wait
+            )
             time.sleep(wait)
-    if not candidates:
-        logger.warning("arXiv search gave up after 3 attempts for query: %r", query)
+    if candidates is None:
+        logger.warning("arXiv search gave up after %d attempts for query: %r", _MAX_ATTEMPTS, query)
         return {
             "related_work": "Related-work search unavailable (arXiv network error).",
             "related_work_sources": "",

@@ -1,7 +1,7 @@
 """Tests for the related-work node's pure logic: term extraction, re-ranking,
 id parsing, title/query derivation, and the hybrid query fallback."""
 from src.agents import related_work as rw
-from src.tools.arxiv import ArxivPaper
+from src.tools.arxiv import ArxivError, ArxivPaper
 
 
 def _paper(title, summary, url):
@@ -86,3 +86,31 @@ def test_format_papers_numbers_entries():
     out = rw._format_papers(papers)
     assert "[1] First" in out
     assert "[2] Second" in out
+
+
+_STATE = {"paper_text": "A Paper Title\nbody"}
+
+
+def test_empty_search_is_not_reported_as_network_error(monkeypatch):
+    monkeypatch.setattr(rw, "text_call", lambda prompt: "some keywords")
+    monkeypatch.setattr(rw, "search_arxiv", lambda query, max_results: [])
+    out = rw.related_work(_STATE)
+    assert "No closely related papers" in out["related_work"]
+    assert "network error" not in out["related_work"]
+    assert out["related_work_sources"] == ""
+
+
+def test_failed_search_retries_then_reports_network_error(monkeypatch):
+    attempts, waits = [], []
+
+    def fail(query, max_results):
+        attempts.append(query)
+        raise ArxivError("down")
+
+    monkeypatch.setattr(rw, "text_call", lambda prompt: "some keywords")
+    monkeypatch.setattr(rw, "search_arxiv", fail)
+    monkeypatch.setattr(rw.time, "sleep", waits.append)
+    out = rw.related_work(_STATE)
+    assert "network error" in out["related_work"]
+    assert len(attempts) == 3
+    assert waits == [10, 20]  # no pointless wait after the last attempt

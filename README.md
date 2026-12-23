@@ -36,18 +36,26 @@ For your own paper, use `python main.py "path/to/paper.pdf"`. The PDF should hav
 
 | Stage | What happens |
 | --- | --- |
-| Extract and plan | PyMuPDF extracts the text and locates figures by their captions. The planner identifies claims and methods worth examining. |
-| Analyze in parallel | Four agents summarize the paper, examine its methodology, critique its claims, and interpret up to 20 extracted images. |
-| Find related work | The related work agent uses the summary to search arXiv, ranks candidates by relevance, and selects up to five papers. If the search fails, the rest of the analysis can still run. |
+| Extract and plan | PyMuPDF extracts the text and locates figures by their captions. The planner reads the opening of the paper and identifies claims and methods worth examining. |
+| Analyze in parallel | Five agents run side by side. Four summarize the paper, examine its methodology, critique its claims, and interpret up to 20 extracted images. The fifth finds related work. |
+| Find related work | The related work agent builds an arXiv query from the title and opening text, ranks candidates by relevance, and selects up to five papers. If the search still fails after three attempts, the rest of the analysis can still run. |
 | Write the report | The reviewer combines the analyses into a Markdown report. The reference list is inserted programmatically. |
 
-The agents share one Ollama server. Text tasks use `qwen2.5:3b` and figure analysis uses `gemma3:4b`. The model names and context lengths are set in [the Ollama client](src/llm/client.py).
+The agents share one Ollama server. Text tasks use `qwen2.5:3b` and figure analysis uses `gemma3:4b`. To use other models or another server, copy `.env.example` to `.env` and edit it. Context lengths are set in [the Ollama client](src/llm/client.py).
 
 [Workflow graph](src/graph/graph.py) · [Architecture diagram](docs/architecture.png) · [Agent prompts](src/agents)
 
-### Comparing two execution strategies
+### Performance: fixing a double-run reviewer
 
-On `main`, the related work search waits for the summary. This creates a longer path to the reviewer, which can cause the reviewer to run twice. The [fast-pipeline branch](https://github.com/e-elcin/Multi-Agent-Paper-Assistant/tree/fast-pipeline) starts the search from the paper text alongside the four other analyses. It also limits the planner to the first 3,000 characters. Use `--verbose` to compare agent timings and reviewer calls on the same paper.
+In the first version, the related work search waited for the summary. That made one path to the reviewer longer than the others, so LangGraph ran the reviewer twice. The search now starts from the paper's title and opening text alongside the other four analyses, so every path has the same length and the reviewer runs once. The planner also reads only the first 3,000 characters instead of the full paper.
+
+| Version | Wall-clock time |
+| --- | --- |
+| Original | 557 s |
+| Reviewer runs once | ~400 s |
+| Reviewer runs once and shorter planner input | ~375 s |
+
+These times come from development runs on one paper (63,555 characters, 8 figures). They will vary with the paper, hardware, and models. Use `--verbose` to see timings for your own runs. A [regression test](tests/test_graph.py) checks that the reviewer runs exactly once.
 
 ## Data handling and limitations
 
@@ -61,4 +69,4 @@ On `main`, the related work search waits for the summary. This creates a longer 
 python -m pytest -q
 ```
 
-The tests cover graph connections, PDF extraction, model calls, arXiv retrieval, report assembly, and tracing. Model and network calls are mocked. Four extraction tests use the ReFT PDF at the path in the quick start and skip automatically if it is absent.
+The tests cover graph connections, a single reviewer run, PDF extraction, model calls, arXiv retrieval, report assembly, and tracing. Model and network calls are mocked. Four extraction tests use the ReFT PDF at the path in the quick start and skip automatically if it is absent.

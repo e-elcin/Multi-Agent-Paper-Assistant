@@ -1,5 +1,7 @@
 """Tests for the related-work node's pure logic: term extraction, re-ranking,
 id parsing, title/query derivation, and the hybrid query fallback."""
+import pytest
+
 from src.agents import related_work as rw
 from src.tools.arxiv import ArxivError, ArxivPaper
 
@@ -72,6 +74,16 @@ def test_refine_query_uses_model_output(monkeypatch):
     monkeypatch.setattr(rw, "text_call", lambda prompt: "self-consistency chain-of-thought reasoning")
     state = {"paper_text": "Title Line\nbody", "summary": "a summary"}
     assert rw._refine_query(state) == "self-consistency chain-of-thought reasoning"
+
+
+@pytest.mark.parametrize("proposed, expected", [
+    ("GPT-3.5 reasoning", "GPT-3.5 reasoning"),
+    ("Qwen2.5 GSM8K fine-tuning.", "Qwen2.5 GSM8K fine-tuning"),
+    ("Here are the keywords. GPT-3.5 reasoning", "GPT-3.5 reasoning"),
+])
+def test_refine_query_keeps_version_numbers(monkeypatch, proposed, expected):
+    monkeypatch.setattr(rw, "text_call", lambda prompt: proposed)
+    assert rw._refine_query({"paper_text": "Title\nbody", "summary": "s"}) == expected
 
 
 def test_refine_query_falls_back_to_title_on_junk(monkeypatch):

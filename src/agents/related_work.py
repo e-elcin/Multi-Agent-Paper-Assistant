@@ -84,11 +84,11 @@ def _refine_query(state: PaperState) -> str:
         proposed = ""
     proposed = proposed.splitlines()[0].strip().strip('"').strip("'") if proposed else ""
     # Strip sentence fragments: if the model wrote "...blah. keyword1 keyword2",
-    # take only the part after the last mid-string period (the actual keywords).
-    if "." in proposed:
-        after_period = proposed.rsplit(".", 1)[-1].strip()
-        if len(after_period) >= 3:
-            proposed = after_period
+    # take only the part after the last sentence break (the actual keywords).
+    # Requiring whitespace after the period keeps names like "GPT-3.5" intact.
+    after_period = re.split(r"\.\s+", proposed)[-1].strip()
+    if len(after_period) >= 3:
+        proposed = after_period
     # Strip any remaining trailing punctuation
     proposed = re.sub(r"[.!?,;:]+$", "", proposed).strip()
     if 3 <= len(proposed) <= 200:

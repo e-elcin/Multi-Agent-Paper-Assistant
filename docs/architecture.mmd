@@ -1,43 +1,55 @@
----
-config:
-  flowchart:
-    curve: linear
----
-graph TD;
-	__start__([<p>__start__</p>]):::first
-	extract(extract)
-	plan(plan)
-	summarize(summarize)
-	analyze_methodology(analyze_methodology)
-	critique(critique)
-	analyze_figures(analyze_figures)
-	related_work(related_work)
-	review(review)
-	__end__([<p>__end__</p>]):::last
-	__start__ --> extract;
-	analyze_figures --> review;
-	analyze_methodology --> review;
-	critique --> review;
-	extract --> plan;
-	plan --> analyze_figures;
-	plan --> analyze_methodology;
-	plan --> critique;
-	plan --> summarize;
-	related_work --> review;
-	summarize --> related_work;
-	review --> __end__;
-	subgraph ollama["Shared Ollama server (localhost:11434)"]
-		text_model["TEXT_MODEL<br/>qwen2.5:3b<br/>num_ctx 32,768"]:::model
-		vision_model["VISION_MODEL<br/>gemma3:4b<br/>num_ctx 8,192"]:::model
-	end
-	plan -.->|text_call| text_model;
-	summarize -.->|text_call| text_model;
-	analyze_methodology -.->|text_call| text_model;
-	critique -.->|text_call| text_model;
-	related_work -.->|text_call| text_model;
-	review -.->|text_call| text_model;
-	analyze_figures -.->|image_call| vision_model;
-	classDef model fill:#ffe8cc,stroke:#d9822b,stroke-width:1px
-	classDef default fill:#f2f0ff,line-height:1.2
-	classDef first fill-opacity:0
-	classDef last fill:#bfb6fc
+flowchart TD
+    %% ── Entry / Extraction ───────────────────────────────────
+    S((__start__)):::terminal --> extract
+    extract["EXTRACT
+    pdf → full text + figures"]:::agent --> plan
+    plan["PLAN
+    first 3,000 chars
+    abstract + intro only"]:::plan
+
+    %% ── Parallel fan-out label ───────────────────────────────
+    plan --> fanout
+    fanout{"⚡ parallel fan-out
+    all 5 agents start simultaneously"}:::fanout
+
+    %% ── 5 parallel analysis agents ──────────────────────────
+    fanout --> summarize["SUMMARIZE"]:::agent
+    fanout --> analyze_methodology["METHODOLOGY"]:::agent
+    fanout --> critique["CRITIC"]:::agent
+    fanout --> analyze_figures["FIGURES
+    vision model"]:::agent
+    fanout --> related_work["RELATED WORK
+    arXiv search"]:::agent
+
+    %% ── Fan-in to reviewer ───────────────────────────────────
+    summarize           --> review
+    analyze_methodology --> review
+    critique            --> review
+    analyze_figures     --> review
+    related_work        --> review
+    review["REVIEWER
+    synthesises final report"]:::agent --> E((__end__)):::terminal
+
+    %% ── Shared Ollama inference layer ────────────────────────
+    subgraph ollama["🖥  Shared Ollama Server — localhost:11434"]
+        direction LR
+        tm["qwen2.5:3b
+        num_ctx 32,768"]:::model
+        vm["gemma3:4b
+        num_ctx 8,192"]:::model
+    end
+
+    plan                -. text_call  .-> tm
+    summarize           -. text_call  .-> tm
+    analyze_methodology -. text_call  .-> tm
+    critique            -. text_call  .-> tm
+    related_work        -. text_call  .-> tm
+    review              -. text_call  .-> tm
+    analyze_figures     -. image_call .-> vm
+
+    %% ── Styles ───────────────────────────────────────────────
+    classDef terminal fill:#d3f9d8,stroke:#2f9e44,stroke-width:2px,color:#000
+    classDef agent    fill:#dbe4ff,stroke:#4c6ef5,stroke-width:2px,color:#000
+    classDef plan     fill:#fff3bf,stroke:#e67700,stroke-width:2px,color:#000
+    classDef fanout   fill:#f3d9fa,stroke:#9c36b5,stroke-width:2px,color:#000
+    classDef model    fill:#ffe8cc,stroke:#d9822b,stroke-width:2px,color:#000

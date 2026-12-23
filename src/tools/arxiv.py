@@ -2,9 +2,15 @@
 
 arXiv exposes a free, key-less Atom API at export.arxiv.org/api/query. We hit it
 with stdlib urllib and parse the Atom feed with xml.etree — no new requirements.
-One request per pipeline run, so arXiv's politeness rate limit is a non-issue.
+
+arXiv rate-limit policy (https://info.arxiv.org/help/api/tou.html):
+  - Maximum 1 request per 3 seconds for automated clients
+  - Clients must send a descriptive User-Agent header
+  - Violating these results in HTTP 429 and temporary IP bans
+We enforce the 3-second gap with _POLITENESS_DELAY and always send _USER_AGENT.
 """
 import logging
+import time
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
@@ -13,7 +19,9 @@ from xml.etree import ElementTree as ET
 logger = logging.getLogger("paper_assistant.arxiv")
 
 _API_URL = "http://export.arxiv.org/api/query"
-_HTTP_TIMEOUT = 10  # seconds; arXiv is usually fast but we fail fast if it isn't
+_HTTP_TIMEOUT = 30  # seconds
+_POLITENESS_DELAY = 3.0  # seconds between requests, as required by arXiv ToS
+_USER_AGENT = "MultiAgentPaperAssistant/1.0 (research project; contact via github)"
 
 # Atom + arXiv XML namespaces used in the feed.
 _NS = {
@@ -71,8 +79,10 @@ def search_arxiv(query: str, max_results: int = 5) -> list[ArxivPaper]:
     request_url = f"{_API_URL}?{params}"
     logger.info("arXiv search: %r (max %d)", query, max_results)
 
+    time.sleep(_POLITENESS_DELAY)  # respect arXiv rate-limit ToS
+    req = urllib.request.Request(request_url, headers={"User-Agent": _USER_AGENT})
     try:
-        with urllib.request.urlopen(request_url, timeout=_HTTP_TIMEOUT) as resp:
+        with urllib.request.urlopen(req, timeout=_HTTP_TIMEOUT) as resp:
             raw = resp.read()
     except Exception as e:  # URLError, timeout, etc.
         raise ArxivError(f"arXiv request failed: {e}") from e

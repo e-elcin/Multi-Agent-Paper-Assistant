@@ -28,6 +28,11 @@ _SAMPLE_FEED = b"""<?xml version="1.0" encoding="UTF-8"?>
 </feed>"""
 
 
+@pytest.fixture(autouse=True)
+def _no_politeness_delay(monkeypatch):
+    monkeypatch.setattr(arxiv, "_POLITENESS_DELAY", 0)
+
+
 class _FakeResp:
     def __init__(self, data: bytes):
         self._data = data
@@ -43,9 +48,10 @@ class _FakeResp:
 
 
 def _patch_urlopen(monkeypatch, data: bytes, capture: dict | None = None):
-    def fake_urlopen(url, timeout=None):
+    def fake_urlopen(request, timeout=None):
         if capture is not None:
-            capture["url"] = url
+            capture["url"] = request.full_url
+            capture["user_agent"] = request.get_header("User-agent")
         return _FakeResp(data)
 
     monkeypatch.setattr(arxiv.urllib.request, "urlopen", fake_urlopen)
@@ -74,6 +80,7 @@ def test_bare_query_scoped_to_all_fields(monkeypatch):
     qs = urllib.parse.parse_qs(urllib.parse.urlparse(capture["url"]).query)
     assert qs["search_query"] == ["all:chain of thought"]
     assert qs["max_results"] == ["3"]
+    assert capture["user_agent"] == arxiv._USER_AGENT
 
 
 def test_field_operator_query_passed_through(monkeypatch):

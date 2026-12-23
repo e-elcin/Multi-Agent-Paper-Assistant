@@ -3,7 +3,7 @@ import logging
 import ollama
 
 # Every agent funnels through this client, so logging the prompt + response here
-# once gives reasoning visibility for all six agents (Level 2). Emitted at DEBUG
+# once gives reasoning visibility for all agents. Emitted at DEBUG
 # (the --debug tier); the INFO trace from src/utils/tracing.py is unaffected.
 logger = logging.getLogger("paper_assistant.llm")
 
